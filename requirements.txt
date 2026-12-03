@@ -1,0 +1,14 @@
+# Starter dependencies — install in the parent .venv.
+# Agree and pin tested versions before final coursework submission.
+numpy
+pandas
+matplotlib
+seaborn
+scipy
+statsmodels
+scikit-learn
+xgboost
+ipykernel
+jupyterlab
+scikit-learn
+joblib
