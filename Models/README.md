@@ -1,85 +1,28 @@
-# Machine Learning Models
+# Models — revised execution and presentation guide
 
-This folder contains notebooks for expected-care regression, standardised care-intensity discordance feature engineering, readmission classification, model evaluation and supporting clustering/fairness analyses.
+COM747 · Diabetes readmission / care-intensity discordance
 
-## 1. Environment setup
+## Installation and run order
+1. Back up the existing Models folder and its outputs, plus statistical_analysis/private_exports, outside the working repository. Do not mix outputs from different runs. Remove or archive the previous Models/outputs directory and stale outputs.zip before a new run.
+2. Copy these four files into the existing Models directory (or models, if already renamed). Do not create both case variants. Keep the prepared Data/data directory and original validated data contract. Use the same working Python environment as cleaning and subsequent analysis; dependencies include numpy, pandas, matplotlib, scikit-learn, xgboost, joblib, IPython and Jupyter. Record actual versions after execution. Python 3.11+ is needed for hashlib.file_digest; sklearn must support sparse_output and keep_empty_features.
+3. Restart the kernel and run all cells of 01_logistic_random_forest.ipynb. This builds the shared expected-care benchmark, training out-of-fold residuals, and six selected classifiers.
+4. Restart the kernel and run all cells of 02_svm_xgboost.ipynb. This builds the remaining six classifiers, locks the models using validation, and evaluates the test set. Only run the final test evaluation after the methodology is agreed. Do not change model choices after inspecting test performance.
+5. Run the Analysis export and R scripts against the new locked artefacts after updating their paths. Do not reuse earlier R exports. The existing joblib and CSV output contracts are retained. The Python and R bootstrap intervals can differ because their random draws differ; use the verified R output as the primary inference.
+6. Update the paper only after the group verifies the new output tables. Do not copy previous paper numbers or use smoke-test results.
 
-Use the shared virtual environment in the **parent project folder**. Follow the [parent README](../README.md) for the initial Python installation, environment creation, dependencies and Jupyter kernel registration. Do not create a separate virtual environment in this folder.
+## Presentation route
+Notebook 01: validated input and preprocessing; grouped expected-care regression and baseline; discordance features; Logistic Regression; Random Forest.
+Notebook 02: SVM/XGBoost; validation selection and lock; held-out AP/PR and B/C confusion matrices; patient bootstrap; reliability diagnostics. Paired errors and demographic audit follow.
+The top overview is a navigation guide; execution remains sequential so no results depend on stale files. Each member should explain only the contributions they actually made. The shared utility file demonstrates reusable preprocessing, threshold selection and explicit fit configuration.
 
-If the parent environment already exists, activate it from the parent folder:
+## Changes and retained methods
+Removed the stray hello cell; shared duplicated helpers; case-aware Data/Models path resolution; added mean and median expected-care baselines, 1,000 patient bootstrap draws, validation Brier scores and calibration curves (not SVM margins), apparent training vs validation AP, candidate fit times, paired errors by actual outcome and subgroup support counts. Saved major figures at 300 DPI. Original feature sets, model grids, seed, grouping, preprocessing, thresholds and lock protocol remain unchanged. No probability recalibration or post-test model tuning is introduced.
 
-**Windows (PowerShell)**
+## New outputs
+expected_care_baseline_comparison.csv, expected_care_baseline.png, test_ap_comparison.png, primary_pr_curves.png, confusion_matrix_B_vs_C.png, primary_bootstrap_ci.png, generalisation_analysis.csv, generalisation_gap.png, calibration_metrics.csv, calibration_curves.png, training_times.csv, paired_error_analysis.csv. Existing output files are retained, including the updated primary_paired_bootstrap.csv and demographic_error_audit.csv.
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
+## Privacy and interpretation
+Keep fitted models and patient-level bundles local; do not commit outputs or private exports. Expected care is historical statistical expectation, not a medical standard. Thresholds maximise validation F1, not clinical utility. Calibration diagnostics are descriptive; no clinical deployment claim is justified. Candidate fit times exclude regression, scoring and inference, and do not measure energy or carbon.
 
-**macOS / Linux**
-
-```bash
-source .venv/bin/activate
-```
-
-## 2. Select the notebook kernel
-
-Open the repository root in VS Code, or launch JupyterLab from the activated parent folder using:
-
-```bash
-python -m jupyterlab
-```
-
-1. Open the required `.ipynb` notebook inside `models/`.
-2. In VS Code, click **Select Kernel** at the top right. In JupyterLab, use **Kernel > Change Kernel** or click the kernel name at the top right.
-3. Select **Python (DSML CW2)**. In VS Code, the parent `.venv` Python environment is also a valid selection.
-4. Save the notebook. Repeat this for every notebook in the folder when needed.
-
-If the kernel is missing, activate the parent environment and register it again:
-
-```bash
-python -m ipykernel install --user --name dsml-cw2 --display-name "Python (DSML CW2)"
-```
-
-## 3. Verify the kernel
-
-Run this cell before executing the notebook:
-
-```python
-import sys
-from pathlib import Path
-
-print("Python executable:", sys.executable)
-print("Working directory:", Path.cwd())
-```
-
-The Python executable must point to the parent `.venv`, not a global Python installation. Check the working directory before loading relative file paths.
-
-## 4. Run the notebook
-
-1. Complete [data cleaning and preparation](../cleaning/README.md) first. Confirm the prepared data files and patient-level split assignments exist.
-2. Open the required model notebook(s) and select the shared kernel. Restart the kernel and execute cells in order.
-3. Run expected-care regression before generating discordance features. Use training-only fits and patient-grouped out-of-fold predictions for training residuals; apply the training-fitted models and standardisation to held-out patients. If tuning classifiers with cross-validation, nest feature generation within the training folds.
-4. Compare readmission classifiers using the same patient-level splits and three feature sets: clinical features only; clinical plus observed care; clinical plus observed care plus discordance features.
-5. Evaluate PR-AUC (state the chosen calculation, e.g. average precision), recall, F1-score and false-negative rate, and record confusion matrices, model settings and supporting analyses. Select thresholds on validation data, not the test set.
-
-**Input:** Prepared data and split assignments from the cleaning stage (suggested location: `../data/processed/` when running from `models/`). Use the actual filenames produced by cleaning.
-
-**Output:** Model results, metrics, plots and any explicitly saved trained models or intermediate features. Document actual output paths in the notebooks or this README once agreed.
-
-**Research safeguard:** Observed inpatient care is available at discharge, so the prediction task is discharge-time readmission risk. Expected care is a statistical benchmark, not a clinical recommendation. Reserve the test set for final evaluation and avoid claims of causal effects.
-
-## Troubleshooting
-
-If imports fail, check `sys.executable` and install missing dependencies from the parent environment using the parent `requirements.txt`. If data files cannot be found, inspect `Path.cwd()` and the input paths. Do not create another environment in this folder or depend on variables created in another notebook session.
-
-Return to the [parent README](../README.md) for full setup instructions.
-
-### macOS-specific dependency
-
-XGBoost requires the OpenMP runtime library.
-
-Before running the modelling notebooks, install it using:
-
-    brew install libomp
-
-Then activate the project virtual environment
-and install the Python dependencies from requirements.txt.
+## Verification
+Notebook structure and Python syntax validated. Shared utilities imported against the original uploaded data contract; source and processed-file checks passed, full training/validation partitions loaded, and reduced-data Logistic Regression across all three sets and median dummy regression smoke-tested. Full expected-care and classifier training, bootstrap and downstream R execution have not been run. Outputs have been cleared. The test environment differs from the original environment; record your actual package versions. No official result is generated by this update.
