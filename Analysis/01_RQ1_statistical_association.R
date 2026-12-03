@@ -16,13 +16,32 @@
 # Shared verified inputs (works from project root or Analysis folder).
 base <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
 repeat {
-  candidates <- file.path(base,"analysis_utils.R")
+  candidates <- file.path(base,c("Analysis","analysis"),"analysis_utils.R")
   found <- candidates[file.exists(candidates)]
   if (length(found)) break
   if (dirname(base)==base) stop("Cannot locate Analysis/analysis_utils.R")
   base <- dirname(base)
 }
 source(found[1],local=TRUE)
+
+# Plot output: save the PNG, then redraw on the interactive graphics device.
+# In Posit Cloud / RStudio, use the Plots pane arrows to revisit earlier charts.
+# Set options(com747.show_plots = FALSE) before source() for file-only runs.
+save_and_show <- function(filename, draw, width, height, res) {
+  stopifnot(is.function(draw))
+  save_png <- function() {
+    grDevices::png(file.path(output, filename), width=width, height=height, res=res)
+    device <- grDevices::dev.cur()
+    on.exit(grDevices::dev.off(which=device), add=TRUE)
+    draw()
+  }
+  save_png()
+  if (isTRUE(getOption("com747.show_plots", interactive()))) {
+    draw()
+  }
+  invisible(file.path(output, filename))
+}
+
 
 if (!requireNamespace("sandwich",quietly=TRUE)) stop("Install sandwich; see README.")
 analysis <- test[c("patient_cluster",meta$target,meta$discordance)]
@@ -83,7 +102,7 @@ forest <- function() {
   segments(result$CI_low,pos,result$CI_high,pos); abline(v=1,lty=2)
   axis(2,at=pos,labels=sub("discordance_","",result$dimension),las=1,cex.axis=.85)
 }
-png(file.path(output,"rq1_forest.png"),width=1500,height=800,res=140); forest(); dev.off()
+save_and_show("rq1_forest.png", forest, width=1500, height=800, res=140)
 
 # Supporting descriptive analysis
 desc <- do.call(rbind,lapply(meta$discordance,function(v) {
@@ -102,5 +121,5 @@ plot_disc <- function() {
     abline(h=0,lty=2)
   }
 }
-png(file.path(output,"rq1_discordance_boxplots.png"),width=1400,height=1000,res=140); plot_disc(); dev.off()
+save_and_show("rq1_discordance_boxplots.png", plot_disc, width=1400, height=1000, res=140)
 

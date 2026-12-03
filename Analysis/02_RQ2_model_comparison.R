@@ -14,13 +14,32 @@
 # Shared verified inputs (works from project root or Analysis folder).
 base <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
 repeat {
-  candidates <- file.path(base,"analysis_utils.R")
+  candidates <- file.path(base,c("Analysis","analysis"),"analysis_utils.R")
   found <- candidates[file.exists(candidates)]
   if (length(found)) break
   if (dirname(base)==base) stop("Cannot locate Analysis/analysis_utils.R")
   base <- dirname(base)
 }
 source(found[1],local=TRUE)
+
+# Plot output: save the PNG, then redraw on the interactive graphics device.
+# In Posit Cloud / RStudio, use the Plots pane arrows to revisit earlier charts.
+# Set options(com747.show_plots = FALSE) before source() for file-only runs.
+save_and_show <- function(filename, draw, width, height, res) {
+  stopifnot(is.function(draw))
+  save_png <- function() {
+    grDevices::png(file.path(output, filename), width=width, height=height, res=res)
+    device <- grDevices::dev.cur()
+    on.exit(grDevices::dev.off(which=device), add=TRUE)
+    draw()
+  }
+  save_png()
+  if (isTRUE(getOption("com747.show_plots", interactive()))) {
+    draw()
+  }
+  invisible(file.path(output, filename))
+}
+
 
 weighted_ap <- function(y,s,w=rep(1,length(y))) {
   keep <- w>0; y <- y[keep]; s <- s[keep]; w <- w[keep]
@@ -57,7 +76,7 @@ plot_ap <- function() {
           ylab="Average precision",main="Held-out AP by feature set",ylim=c(0,max(ap,mean(y))*1.2))
   abline(h=mean(y),lty=2); legend("topright",legend=rownames(ap),fill=c("grey65","steelblue","darkorange"),bty="n")
 }
-png(file.path(output,"rq2_AP_comparison.png"),width=1500,height=900,res=140); plot_ap(); dev.off()
+save_and_show("rq2_AP_comparison.png", plot_ap, width=1500, height=900, res=140)
 comparison <- data.frame(model=colnames(ap),AP_A=ap["A",],AP_B=ap["B",],AP_C=ap["C",],delta_C_B=ap["C",]-ap["B",],row.names=NULL)
 print(comparison); write.csv(comparison,file.path(output,"rq2_feature_comparison.csv"),row.names=FALSE)
 
@@ -73,21 +92,22 @@ stopifnot(all(pb %in% 0:1),all(pc %in% 0:1))
 primary_metrics <- results[results$model==primary & results$feature_set %in% c("B","C"),]
 print(primary_metrics)
 write.csv(primary_metrics,file.path(output,"rq2_primary_metrics.csv"),row.names=FALSE)
-png(file.path(output,"rq2_confusion_B_C.png"),width=2100,height=1000,res=250)
-par(mfrow=c(1,2),mar=c(5,5,4,1))
-for (label in c("B","C")) {
-  pred <- if (label=="B") pb else pc
-  cm <- table(factor(y,levels=0:1),factor(pred,levels=0:1))
-  plot.new(); plot.window(xlim=c(0,2),ylim=c(0,2),asp=1)
-  for (i in 1:2) for (j in 1:2) {
-    rect(j-1,2-i,j,3-i,col=if(i==j) "lightblue" else "mistyrose",border="white")
-    text(j-.5,2.5-i,format(cm[i,j],big.mark=","),cex=1.4)
+plot_confusion <- function() {
+  old <- par(mfrow=c(1,2),mar=c(5,5,4,1)); on.exit(par(old), add=TRUE)
+  for (label in c("B","C")) {
+    pred <- if (label=="B") pb else pc
+    cm <- table(factor(y,levels=0:1),factor(pred,levels=0:1))
+    plot.new(); plot.window(xlim=c(0,2),ylim=c(0,2),asp=1)
+    for (i in 1:2) for (j in 1:2) {
+      rect(j-1,2-i,j,3-i,col=if(i==j) "lightblue" else "mistyrose",border="white")
+      text(j-.5,2.5-i,format(cm[i,j],big.mark=","),cex=1.4)
+    }
+    axis(1,at=c(.5,1.5),labels=c("Negative","Positive"),tick=FALSE)
+    axis(2,at=c(.5,1.5),labels=c("Positive","Negative"),tick=FALSE,las=1)
+    title(main=paste(primary,"Set",label),xlab="Predicted",ylab="Actual")
   }
-  axis(1,at=c(.5,1.5),labels=c("Negative","Positive"),tick=FALSE)
-  axis(2,at=c(.5,1.5),labels=c("Positive","Negative"),tick=FALSE,las=1)
-  title(main=paste(primary,"Set",label),xlab="Predicted",ylab="Actual")
 }
-dev.off()
+save_and_show("rq2_confusion_B_C.png", plot_confusion, width=2100, height=1000, res=250)
 transition <- function(i,label) {
   cb <- pb[i]==y[i]; cc <- pc[i]==y[i]
   data.frame(outcome=label,category=c("Both correct","Both incorrect","Corrected by C","New error in C"),
@@ -108,10 +128,14 @@ ci <- quantile(boot,c(.025,.975),names=FALSE)
 primary_result <- data.frame(model=primary,AP_B=weighted_ap(y,b),AP_C=weighted_ap(y,cscore),
   delta_AP=weighted_ap(y,cscore)-weighted_ap(y,b),CI_low=ci[1],CI_high=ci[2],replicates=length(boot))
 print(primary_result); write.csv(primary_result,file.path(output,"rq2_primary_bootstrap.csv"),row.names=FALSE)
-png(file.path(output,"rq2_bootstrap.png"),width=1200,height=800,res=140)
-hist(boot,breaks=35,main="Paired patient bootstrap: AP(C) - AP(B)",xlab="AP difference",col="steelblue"); abline(v=0,lty=2); dev.off()
+plot_bootstrap <- function() {
+  hist(boot,breaks=35,main="Paired patient bootstrap: AP(C) - AP(B)",xlab="AP difference",col="steelblue"); abline(v=0,lty=2)
+}
+save_and_show("rq2_bootstrap.png", plot_bootstrap, width=1200, height=800, res=140)
 
 # Compact confidence interval for the paper.
-png(file.path(output,"rq2_bootstrap_ci.png"),width=1800,height=800,res=250)
-plot(primary_result$delta_AP,1,xlim=range(c(0,ci,primary_result$delta_AP)),ylim=c(.5,1.5),yaxt="n",ylab="",xlab="AP(C) - AP(B)",pch=19,main="Paired patient bootstrap: 95% CI")
-abline(v=0,lty=2); segments(ci[1],1,ci[2],1,lwd=2); points(primary_result$delta_AP,1,pch=19); dev.off()
+plot_bootstrap_ci <- function() {
+  plot(primary_result$delta_AP,1,xlim=range(c(0,ci,primary_result$delta_AP)),ylim=c(.5,1.5),yaxt="n",ylab="",xlab="AP(C) - AP(B)",pch=19,main="Paired patient bootstrap: 95% CI")
+  abline(v=0,lty=2); segments(ci[1],1,ci[2],1,lwd=2); points(primary_result$delta_AP,1,pch=19)
+}
+save_and_show("rq2_bootstrap_ci.png", plot_bootstrap_ci, width=1800, height=800, res=250)

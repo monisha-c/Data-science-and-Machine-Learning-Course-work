@@ -9,13 +9,32 @@
 # Shared verified inputs (works from project root or Analysis folder).
 base <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
 repeat {
-  candidates <- file.path(base,"analysis_utils.R")
+  candidates <- file.path(base,c("Analysis","analysis"),"analysis_utils.R")
   found <- candidates[file.exists(candidates)]
   if (length(found)) break
   if (dirname(base)==base) stop("Cannot locate Analysis/analysis_utils.R")
   base <- dirname(base)
 }
 source(found[1],local=TRUE)
+
+# Plot output: save the PNG, then redraw on the interactive graphics device.
+# In Posit Cloud / RStudio, use the Plots pane arrows to revisit earlier charts.
+# Set options(com747.show_plots = FALSE) before source() for file-only runs.
+save_and_show <- function(filename, draw, width, height, res) {
+  stopifnot(is.function(draw))
+  save_png <- function() {
+    grDevices::png(file.path(output, filename), width=width, height=height, res=res)
+    device <- grDevices::dev.cur()
+    on.exit(grDevices::dev.off(which=device), add=TRUE)
+    draw()
+  }
+  save_png()
+  if (isTRUE(getOption("com747.show_plots", interactive()))) {
+    draw()
+  }
+  invisible(file.path(output, filename))
+}
+
 
 x <- as.matrix(train[meta$discordance]); xt <- as.matrix(test[meta$discordance])
 set.seed(42)
@@ -37,7 +56,7 @@ plot_centres <- function() {
   axis(1,at=seq_along(meta$discordance),labels=sub("discordance_","",meta$discordance),las=2,cex.axis=.8)
   abline(h=0,lty=2); legend("topright",legend=paste("Cluster",1:3),col=1:3,pch=1:3,lty=1:3,bty="n")
 }
-png(file.path(output,"cluster_profiles.png"),width=1300,height=900,res=140); plot_centres(); dev.off()
+save_and_show("cluster_profiles.png", plot_centres, width=1300, height=900, res=140)
 
 m <- meta$models; rows <- list()
 for (label in c("B","C")) {
@@ -80,11 +99,12 @@ quality <- do.call(rbind,lapply(2:6,function(k) {
 print(quality); write.csv(quality,file.path(output,"cluster_silhouette.csv"),row.names=FALSE)
 
 # Aggregate subgroup gap chart (suppressed groups excluded).
-png(file.path(output,"demographic_FNR_gaps.png"),width=1800,height=1100,res=250)
-gap_matrix <- matrix(NA_real_,nrow=2,ncol=3,dimnames=list(c("B","C"),c("age","gender","race")))
-# Preserve missing gap estimates rather than depicting them as zero.
-for (i in seq_len(nrow(gaps))) gap_matrix[gaps$feature_set[i],gaps$attribute[i]] <- gaps$FNR_gap[i]
-if (any(is.finite(gap_matrix))) {
- barplot(100*gap_matrix,beside=TRUE,col=c("steelblue","darkorange"),ylab="FNR gap (percentage points)",legend.text=rownames(gap_matrix),args.legend=list(x="topright"),ylim=c(0,max(1,100*gap_matrix,na.rm=TRUE)*1.25))
-} else {plot.new(); title("No reportable subgroup gaps")}
-dev.off()
+plot_fnr_gaps <- function() {
+  gap_matrix <- matrix(NA_real_,nrow=2,ncol=3,dimnames=list(c("B","C"),c("age","gender","race")))
+  # Preserve missing gap estimates rather than depicting them as zero.
+  for (i in seq_len(nrow(gaps))) gap_matrix[gaps$feature_set[i],gaps$attribute[i]] <- gaps$FNR_gap[i]
+  if (any(is.finite(gap_matrix))) {
+   barplot(100*gap_matrix,beside=TRUE,col=c("steelblue","darkorange"),ylab="FNR gap (percentage points)",legend.text=rownames(gap_matrix),args.legend=list(x="topright"),ylim=c(0,max(1,100*gap_matrix,na.rm=TRUE)*1.25))
+  } else {plot.new(); title("No reportable subgroup gaps")}
+}
+save_and_show("demographic_FNR_gaps.png", plot_fnr_gaps, width=1800, height=1100, res=250)
