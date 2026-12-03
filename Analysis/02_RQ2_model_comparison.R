@@ -10,30 +10,17 @@
 #   descriptive comparisons. No test tuning.
 
 
-# Shared input setup (run from the project or statistical_analysis folder).
-if (!requireNamespace("jsonlite", quietly=TRUE)) stop("Install jsonlite in R first; see README.")
-root <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
-while (!file.exists(file.path(root,"statistical_analysis/private_exports/manifest.json"))) {
-  parent <- dirname(root)
-  if (identical(parent,root)) stop("Run 00_export_for_R.ipynb first.")
-  root <- parent
+# Presentation: 1. Verify AP; 2. B/C metrics; 3. Confusion matrices; 4. Paired errors; 5. Patient bootstrap.
+# Shared verified inputs (works from project root or Analysis folder).
+base <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
+repeat {
+  candidates <- file.path(base,"analysis_utils.R")
+  found <- candidates[file.exists(candidates)]
+  if (length(found)) break
+  if (dirname(base)==base) stop("Cannot locate Analysis/analysis_utils.R")
+  base <- dirname(base)
 }
-input <- file.path(root,"statistical_analysis/private_exports")
-output <- file.path(root,"statistical_analysis/outputs")
-dir.create(output,recursive=TRUE,showWarnings=FALSE)
-meta <- jsonlite::fromJSON(file.path(input,"manifest.json"))
-read_split <- function(name) {
-  d <- read.csv(file.path(input,paste0(name,".csv")), na.strings=c(""), check.names=FALSE,
-                stringsAsFactors=FALSE)
-  stopifnot(nrow(d)==meta$rows[[name]], all(d[[meta$target]] %in% c(0,1)),
-            !anyNA(d$patient_cluster), all(is.finite(as.matrix(d[meta$discordance]))))
-  d
-}
-train <- read_split("train")
-test <- read_split("test")
-y <- test[[meta$target]]
-stopifnot(length(unique(y))==2)
-cat("Training encounters:", nrow(train), "| Test encounters:",nrow(test),"\n")
+source(found[1],local=TRUE)
 
 weighted_ap <- function(y,s,w=rep(1,length(y))) {
   keep <- w>0; y <- y[keep]; s <- s[keep]; w <- w[keep]
@@ -58,7 +45,7 @@ results <- do.call(rbind,lapply(seq_len(nrow(m)),function(i) {
              as.list(metric(y,test[[m$score[i]]],test[[m$prediction[i]]])))
 }))
 print(results); write.csv(results,file.path(output,"rq2_all_metrics.csv"),row.names=FALSE)
-py <- read.csv(file.path(root,"models/outputs/test_metrics_all.csv"))
+py <- read.csv(file.path(models_dir,"test_metrics_all.csv"))
 check <- merge(results,py,by=c("model","feature_set"),suffixes=c("_R","_Python"))
 stopifnot(nrow(check)==12,max(abs(check$AP_R-check$AP_Python))<1e-8)
 cat("All AP values match Python. No-skill AP:",mean(y),"\n")
@@ -70,7 +57,7 @@ plot_ap <- function() {
           ylab="Average precision",main="Held-out AP by feature set",ylim=c(0,max(ap,mean(y))*1.2))
   abline(h=mean(y),lty=2); legend("topright",legend=rownames(ap),fill=c("grey65","steelblue","darkorange"),bty="n")
 }
-plot_ap(); png(file.path(output,"rq2_AP_comparison.png"),width=1500,height=900,res=140); plot_ap(); dev.off()
+png(file.path(output,"rq2_AP_comparison.png"),width=1500,height=900,res=140); plot_ap(); dev.off()
 comparison <- data.frame(model=colnames(ap),AP_A=ap["A",],AP_B=ap["B",],AP_C=ap["C",],delta_C_B=ap["C",]-ap["B",],row.names=NULL)
 print(comparison); write.csv(comparison,file.path(output,"rq2_feature_comparison.csv"),row.names=FALSE)
 
@@ -80,6 +67,35 @@ pick <- function(label) {
   stopifnot(nrow(row)==1); row
 }
 b <- test[[pick("B")$score]]; cscore <- test[[pick("C")$score]]
+# Primary threshold-dependent evaluation and paired errors (no test tuning).
+pb <- test[[pick("B")$prediction]]; pc <- test[[pick("C")$prediction]]
+stopifnot(all(pb %in% 0:1),all(pc %in% 0:1))
+primary_metrics <- results[results$model==primary & results$feature_set %in% c("B","C"),]
+print(primary_metrics)
+write.csv(primary_metrics,file.path(output,"rq2_primary_metrics.csv"),row.names=FALSE)
+png(file.path(output,"rq2_confusion_B_C.png"),width=2100,height=1000,res=250)
+par(mfrow=c(1,2),mar=c(5,5,4,1))
+for (label in c("B","C")) {
+  pred <- if (label=="B") pb else pc
+  cm <- table(factor(y,levels=0:1),factor(pred,levels=0:1))
+  plot.new(); plot.window(xlim=c(0,2),ylim=c(0,2),asp=1)
+  for (i in 1:2) for (j in 1:2) {
+    rect(j-1,2-i,j,3-i,col=if(i==j) "lightblue" else "mistyrose",border="white")
+    text(j-.5,2.5-i,format(cm[i,j],big.mark=","),cex=1.4)
+  }
+  axis(1,at=c(.5,1.5),labels=c("Negative","Positive"),tick=FALSE)
+  axis(2,at=c(.5,1.5),labels=c("Positive","Negative"),tick=FALSE,las=1)
+  title(main=paste(primary,"Set",label),xlab="Predicted",ylab="Actual")
+}
+dev.off()
+transition <- function(i,label) {
+  cb <- pb[i]==y[i]; cc <- pc[i]==y[i]
+  data.frame(outcome=label,category=c("Both correct","Both incorrect","Corrected by C","New error in C"),
+             encounters=c(sum(cb & cc),sum(!cb & !cc),sum(!cb & cc),sum(cb & !cc)))
+}
+paired <- rbind(transition(rep(TRUE,length(y)),"All"),transition(y==0,"No early readmission"),transition(y==1,"Early readmission"))
+print(paired); write.csv(paired,file.path(output,"rq2_paired_errors.csv"),row.names=FALSE)
+
 cluster <- match(test$patient_cluster,unique(test$patient_cluster)); n <- max(cluster)
 set.seed(42); B <- 1000L
 boot <- replicate(B,{
@@ -92,6 +108,10 @@ ci <- quantile(boot,c(.025,.975),names=FALSE)
 primary_result <- data.frame(model=primary,AP_B=weighted_ap(y,b),AP_C=weighted_ap(y,cscore),
   delta_AP=weighted_ap(y,cscore)-weighted_ap(y,b),CI_low=ci[1],CI_high=ci[2],replicates=length(boot))
 print(primary_result); write.csv(primary_result,file.path(output,"rq2_primary_bootstrap.csv"),row.names=FALSE)
-hist(boot,breaks=35,main="Paired patient bootstrap: AP(C) - AP(B)",xlab="AP difference",col="steelblue"); abline(v=0,lty=2)
 png(file.path(output,"rq2_bootstrap.png"),width=1200,height=800,res=140)
 hist(boot,breaks=35,main="Paired patient bootstrap: AP(C) - AP(B)",xlab="AP difference",col="steelblue"); abline(v=0,lty=2); dev.off()
+
+# Compact confidence interval for the paper.
+png(file.path(output,"rq2_bootstrap_ci.png"),width=1800,height=800,res=250)
+plot(primary_result$delta_AP,1,xlim=range(c(0,ci,primary_result$delta_AP)),ylim=c(.5,1.5),yaxt="n",ylab="",xlab="AP(C) - AP(B)",pch=19,main="Paired patient bootstrap: 95% CI")
+abline(v=0,lty=2); segments(ci[1],1,ci[2],1,lwd=2); points(primary_result$delta_AP,1,pch=19); dev.off()

@@ -1,0 +1,10 @@
+{
+  "contract_hash": "a7ca684cbd39daa3c852e39b638afa1d5881d594bf11f493aa8bdeaf8f5b519d",
+  "model_hash": "63c75562172a81eb1589f62ec08249356fb80a9c78ca1dd1095ef67b263de36b",
+  "discordance_hash": "63fb4adc7d603f4e4089dcd5b4bd3c879acd3b37c45375ec222f9d6cdfd7eb4d",
+  "primary_family": "XGBoost",
+  "champion": [
+    "XGBoost",
+    "C"
+  ]
+}

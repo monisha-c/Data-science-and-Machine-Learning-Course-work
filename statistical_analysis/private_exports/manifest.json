@@ -48,7 +48,7 @@
       "feature_set": "C",
       "score": "model_03_score",
       "prediction": "model_03_pred",
-      "threshold": 0.024224967232166716
+      "threshold": 0.024224960452065347
     },
     {
       "model": "Logistic Regression",
@@ -69,7 +69,7 @@
       "feature_set": "C",
       "score": "model_06_score",
       "prediction": "model_06_pred",
-      "threshold": 0.5094548668798248
+      "threshold": 0.5094548667829134
     },
     {
       "model": "Random Forest",
@@ -116,11 +116,16 @@
   ],
   "primary_family": "XGBoost",
   "contract_hash": "a7ca684cbd39daa3c852e39b638afa1d5881d594bf11f493aa8bdeaf8f5b519d",
-  "model_hash": "d594fd95abb937e6631017878ed6207335102b735c420f2704b19bbd2c0f423c",
-  "discordance_hash": "03c85ac467e123e96b060f4a1a18f17485a9066df32044e6877ae2185eb3904c",
+  "model_hash": "63c75562172a81eb1589f62ec08249356fb80a9c78ca1dd1095ef67b263de36b",
+  "discordance_hash": "63fb4adc7d603f4e4089dcd5b4bd3c879acd3b37c45375ec222f9d6cdfd7eb4d",
   "rows": {
     "train": 59604,
     "validation": 19871,
     "test": 19868
+  },
+  "export_sha256": {
+    "train.csv": "d4529e2144dd79826538e4b124a686feddc00d25a0446bd30cbc34e55ad11890",
+    "validation.csv": "4b36094dade172bc0ea1b46a0d954cedcf941187b3dd6f5d6fd770f71c0dc0de",
+    "test.csv": "fc4951344475ae2e3c8daea2bed15dd03f61c238a3f899f4b93d7a6cc9249008"
   }
 }

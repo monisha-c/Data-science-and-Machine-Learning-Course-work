@@ -1,0 +1,5 @@
+model,candidate_fits,total_fit_seconds
+Linear SVM,9,5.10880895700393
+Logistic Regression,9,4.964480750000803
+Random Forest,9,18.822504208997998
+XGBoost,9,6.97604641900034

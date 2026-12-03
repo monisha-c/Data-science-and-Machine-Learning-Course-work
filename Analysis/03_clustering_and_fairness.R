@@ -6,30 +6,16 @@
 #  Demographic audit uses frozen B and C predictions from the primary family. 
 #  Do not infer treatment quality or discrimination from unadjusted differences.
 
-# Shared input setup (run from the project or statistical_analysis folder).
-if (!requireNamespace("jsonlite", quietly=TRUE)) stop("Install jsonlite in R first; see README.")
-root <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
-while (!file.exists(file.path(root,"statistical_analysis/private_exports/manifest.json"))) {
-  parent <- dirname(root)
-  if (identical(parent,root)) stop("Run 00_export_for_R.ipynb first.")
-  root <- parent
+# Shared verified inputs (works from project root or Analysis folder).
+base <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
+repeat {
+  candidates <- file.path(base,"analysis_utils.R")
+  found <- candidates[file.exists(candidates)]
+  if (length(found)) break
+  if (dirname(base)==base) stop("Cannot locate Analysis/analysis_utils.R")
+  base <- dirname(base)
 }
-input <- file.path(root,"statistical_analysis/private_exports")
-output <- file.path(root,"statistical_analysis/outputs")
-dir.create(output,recursive=TRUE,showWarnings=FALSE)
-meta <- jsonlite::fromJSON(file.path(input,"manifest.json"))
-read_split <- function(name) {
-  d <- read.csv(file.path(input,paste0(name,".csv")), na.strings=c(""), check.names=FALSE,
-                stringsAsFactors=FALSE)
-  stopifnot(nrow(d)==meta$rows[[name]], all(d[[meta$target]] %in% c(0,1)),
-            !anyNA(d$patient_cluster), all(is.finite(as.matrix(d[meta$discordance]))))
-  d
-}
-train <- read_split("train")
-test <- read_split("test")
-y <- test[[meta$target]]
-stopifnot(length(unique(y))==2)
-cat("Training encounters:", nrow(train), "| Test encounters:",nrow(test),"\n")
+source(found[1],local=TRUE)
 
 x <- as.matrix(train[meta$discordance]); xt <- as.matrix(test[meta$discordance])
 set.seed(42)
@@ -51,11 +37,7 @@ plot_centres <- function() {
   axis(1,at=seq_along(meta$discordance),labels=sub("discordance_","",meta$discordance),las=2,cex.axis=.8)
   abline(h=0,lty=2); legend("topright",legend=paste("Cluster",1:3),col=1:3,pch=1:3,lty=1:3,bty="n")
 }
-plot_centres(); png(file.path(output,"cluster_profiles.png"),width=1300,height=900,res=140); plot_centres(); dev.off()
-if (requireNamespace("cluster",quietly=TRUE)) {
-  set.seed(42); i <- sample.int(nrow(x),min(2000,nrow(x)))
-  if (length(unique(km$cluster[i]))>1) print(mean(cluster::silhouette(km$cluster[i],dist(x[i,]))[,3]))
-}
+png(file.path(output,"cluster_profiles.png"),width=1300,height=900,res=140); plot_centres(); dev.off()
 
 m <- meta$models; rows <- list()
 for (label in c("B","C")) {
@@ -69,6 +51,8 @@ for (label in c("B","C")) {
       keep <- min(pos,neg,patients)>=20
       rows[[length(rows)+1L]] <- data.frame(feature_set=label,attribute=v,group=g,
         status=if (keep) "Reported" else "Suppressed",encounters=if (keep) sum(i) else NA_integer_,
+        positive_n=if (keep) pos else NA_integer_,negative_n=if (keep) neg else NA_integer_,
+        patients=if (keep) patients else NA_integer_,
         recall=if (keep) sum(pred[i]==1 & y[i]==1)/pos else NA_real_,
         FNR=if (keep) sum(pred[i]==0 & y[i]==1)/pos else NA_real_,
         FPR=if (keep) sum(pred[i]==1 & y[i]==0)/neg else NA_real_)
@@ -82,3 +66,25 @@ gaps <- do.call(rbind,lapply(c("B","C"),function(label) do.call(rbind,lapply(c("
   data.frame(feature_set=label,attribute=v,reported_groups=length(f),FNR_gap=if (length(f)>=2) diff(range(f)) else NA_real_)
 }))))
 print(gaps); write.csv(gaps,file.path(output,"demographic_FNR_gaps.csv"),row.names=FALSE)
+
+# Supporting training-only cluster quality sensitivity (fixed primary k=3).
+if (!requireNamespace("cluster",quietly=TRUE)) stop("Install cluster")
+set.seed(42); ii <- sample.int(nrow(x),min(2000,nrow(x)))
+d <- dist(x[ii,])
+quality <- do.call(rbind,lapply(2:6,function(k) {
+  set.seed(42)
+  f <- if(k==3) km else kmeans(x,centers=k,nstart=20,iter.max=100)
+  labels <- f$cluster[ii]
+  data.frame(k=k,mean_silhouette=if(length(unique(labels))>1) mean(cluster::silhouette(labels,d)[,3]) else NA_real_)
+}))
+print(quality); write.csv(quality,file.path(output,"cluster_silhouette.csv"),row.names=FALSE)
+
+# Aggregate subgroup gap chart (suppressed groups excluded).
+png(file.path(output,"demographic_FNR_gaps.png"),width=1800,height=1100,res=250)
+gap_matrix <- matrix(NA_real_,nrow=2,ncol=3,dimnames=list(c("B","C"),c("age","gender","race")))
+# Preserve missing gap estimates rather than depicting them as zero.
+for (i in seq_len(nrow(gaps))) gap_matrix[gaps$feature_set[i],gaps$attribute[i]] <- gaps$FNR_gap[i]
+if (any(is.finite(gap_matrix))) {
+ barplot(100*gap_matrix,beside=TRUE,col=c("steelblue","darkorange"),ylab="FNR gap (percentage points)",legend.text=rownames(gap_matrix),args.legend=list(x="topright"),ylim=c(0,max(1,100*gap_matrix,na.rm=TRUE)*1.25))
+} else {plot.new(); title("No reportable subgroup gaps")}
+dev.off()

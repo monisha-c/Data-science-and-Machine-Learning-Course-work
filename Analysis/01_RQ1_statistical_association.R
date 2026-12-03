@@ -12,49 +12,17 @@
 #  or causal effects. The four signed residuals are measured in training residual
 #   SD units (not necessarily centred).
 
-# Shared input setup (run from the project or statistical_analysis folder).
-if (!requireNamespace("jsonlite", quietly=TRUE)) stop("Install jsonlite in R first; see README.")
-root <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
-while (!file.exists(file.path(root,"statistical_analysis/private_exports/manifest.json"))) {
-  parent <- dirname(root)
-  if (identical(parent,root)) stop("Run 00_export_for_R.ipynb first.")
-  root <- parent
+# Presentation: 1. Verified inputs; 2. Covariate preparation; 3. Cluster-robust GLM; 4. Odds ratios and joint Wald test; 5. Forest plot.
+# Shared verified inputs (works from project root or Analysis folder).
+base <- normalizePath(getwd(), winslash="/", mustWork=TRUE)
+repeat {
+  candidates <- file.path(base,"analysis_utils.R")
+  found <- candidates[file.exists(candidates)]
+  if (length(found)) break
+  if (dirname(base)==base) stop("Cannot locate Analysis/analysis_utils.R")
+  base <- dirname(base)
 }
-input <- file.path(root,"statistical_analysis/private_exports")
-output <- file.path(root,"statistical_analysis/outputs")
-dir.create(output,recursive=TRUE,showWarnings=FALSE)
-meta <- jsonlite::fromJSON(file.path(input,"manifest.json"))
-read_split <- function(name) {
-  d <- read.csv(file.path(input,paste0(name,".csv")), na.strings=c(""), check.names=FALSE,
-                stringsAsFactors=FALSE)
-  stopifnot(nrow(d)==meta$rows[[name]], all(d[[meta$target]] %in% c(0,1)),
-            !anyNA(d$patient_cluster), all(is.finite(as.matrix(d[meta$discordance]))))
-  d
-}
-train <- read_split("train")
-test <- read_split("test")
-y <- test[[meta$target]]
-stopifnot(length(unique(y))==2)
-cat("Training encounters:", nrow(train), "| Test encounters:",nrow(test),"\n")
-
-desc <- do.call(rbind,lapply(meta$discordance,function(v) {
-  do.call(rbind,lapply(0:1,function(g) {
-    z <- test[y==g,v]
-    data.frame(dimension=v,readmitted=g,n=length(z),mean=mean(z),sd=sd(z),median=median(z),
-               Q1=unname(quantile(z,.25)),Q3=unname(quantile(z,.75)))
-  }))
-}))
-print(desc); write.csv(desc,file.path(output,"rq1_descriptive.csv"),row.names=FALSE)
-plot_disc <- function() {
-  old <- par(mfrow=c(2,2),mar=c(4,4,3,1)); on.exit(par(old))
-  for (v in meta$discordance) {
-    boxplot(test[[v]]~factor(y,levels=0:1,labels=c("No","Yes")),main=sub("discordance_","",v),
-            xlab="30-day readmission",ylab="Signed residual / training SD",outline=FALSE)
-    abline(h=0,lty=2)
-  }
-}
-plot_disc()
-png(file.path(output,"rq1_discordance_boxplots.png"),width=1400,height=1000,res=140); plot_disc(); dev.off()
+source(found[1],local=TRUE)
 
 if (!requireNamespace("sandwich",quietly=TRUE)) stop("Install sandwich; see README.")
 analysis <- test[c("patient_cluster",meta$target,meta$discordance)]
@@ -84,6 +52,7 @@ for (v in meta$clinical_categorical) {
 }
 form <- reformulate(c(controls,meta$discordance),response=meta$target)
 fit_warnings <- character()
+stopifnot(!anyNA(analysis))
 fit <- withCallingHandlers(glm(form,data=analysis,family=binomial(),control=glm.control(maxit=100)),
    warning=function(w) {fit_warnings <<- c(fit_warnings,conditionMessage(w)); invokeRestart("muffleWarning")})
 if (length(fit_warnings)) print(fit_warnings)
@@ -114,4 +83,24 @@ forest <- function() {
   segments(result$CI_low,pos,result$CI_high,pos); abline(v=1,lty=2)
   axis(2,at=pos,labels=sub("discordance_","",result$dimension),las=1,cex.axis=.85)
 }
-forest(); png(file.path(output,"rq1_forest.png"),width=1500,height=800,res=140); forest(); dev.off()
+png(file.path(output,"rq1_forest.png"),width=1500,height=800,res=140); forest(); dev.off()
+
+# Supporting descriptive analysis
+desc <- do.call(rbind,lapply(meta$discordance,function(v) {
+  do.call(rbind,lapply(0:1,function(g) {
+    z <- test[y==g,v]
+    data.frame(dimension=v,readmitted=g,n=length(z),mean=mean(z),sd=sd(z),median=median(z),
+               Q1=unname(quantile(z,.25)),Q3=unname(quantile(z,.75)))
+  }))
+}))
+print(desc); write.csv(desc,file.path(output,"rq1_descriptive.csv"),row.names=FALSE)
+plot_disc <- function() {
+  old <- par(mfrow=c(2,2),mar=c(4,4,3,1)); on.exit(par(old))
+  for (v in meta$discordance) {
+    boxplot(test[[v]]~factor(y,levels=0:1,labels=c("No","Yes")),main=sub("discordance_","",v),
+            xlab="30-day readmission",ylab="Signed residual / training SD",outline=FALSE)
+    abline(h=0,lty=2)
+  }
+}
+png(file.path(output,"rq1_discordance_boxplots.png"),width=1400,height=1000,res=140); plot_disc(); dev.off()
+
